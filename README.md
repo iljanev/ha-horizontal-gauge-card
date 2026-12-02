@@ -1,3 +1,8 @@
+[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange?style=for-the-badge&logo=homeassistant)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ciocotab-cpu&repository=another-linear-gauge-card&category=plugin)
+[![license_badge](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge&logo=mit)](https://opensource.org/licenses/MIT)
+<a href="https://www.buymeacoffee.com/ciocotab" target="_blank" rel="noreferrer noopener"><img src="https://img.shields.io/badge/Donate-Buy%20me%20a%20beer-yellow?style=for-the-badge&amp;logo=buy-me-a-coffee" alt="Buy me a beer"></a>
+<a href="https://www.paypal.com/myaccount/transfer/homepage/external/profile?flowContextData=mzq-R_8FOQdhsKxFCaHMvh-FQbxugbOz1hlsuniz4OpES20TJ-qm2KlvfzTtLn7OQfuXHWOHvAisKPGzJc4bSZwsv5zF2yM2hA9E8a4fC0PeSh4pVdRoVf3Ndkp1jjjSCdEt4--eyvw0sV4PbhRdSnLjtQifYLg-uNB7UBTBFnmbDPwTW154Uj5eQ_f3kLiGq1c6qh4u_pG2UmujY2c4lzw_-4ngkXLYkWMTmGf-4fi15oAwPJOdSjVrECUh8b3tX4P9Z_RI6FKVBGiBp9v7t2c9SQin4QOc6hICRaPmSl4h4X4bFphK9Heyz4O0Zs_gGiMZgL9UECNXTwYonPI4LDzKTvpVEXPHFXck7j9pta8cTtRI9bnTjTEL37G9jsZHtrM0M_NHq2lX8IhK1y_lxVnuYeFVlBwDvI6_uSzSV80kfNyscsRP6VKq-l8" target="_blank" rel="noreferrer noopener"><img src="https://img.shields.io/badge/Donate-PayPal-blue?logo=paypal&amp;style=for-the-badge" alt="PayPal"></a>
+
 # Another Linear Gauge Card
 
 This project is a fork of the project https://github.com/iljanev/ha-horizontal-gauge-card
@@ -12,6 +17,9 @@ Inspired by Home Assistant Tile card.
 - Enable Needle Pulse and set pulse frequency (in msec)
 - Enable Card Pulse and set pulse frequency (in msec)
 - Set single/double line vertical dimension
+- Configure segment label precision and remove trailing zeroes
+- Blend segment colors with a configurable transition width
+- Color icons from the active segment, disable their background circle, or show entity update time
   
 ![Another Linear Gauge Card Examples](new.gif)
 
@@ -68,6 +76,9 @@ You can define segments directly via the visual editor under the "Segments" expa
 * **`value`**: The upper limit of the segment (the segment spans from the previous value up to this value).
 * **`color`**: The color of the segment (can be HEX like `#FF0000` or a CSS variable like `var(--error-color)`).
 * **`label`** *(Optional)*: The name of the segment to display if "Show Segment Labels" is enabled.
+* **`back_color`** *(Optional)*: The card background color while the entity value is in this segment.
+
+Value labels use whole numbers by default. Set **Segment Value Decimals** to show precision and enable **Trim Unnecessary Zeros (Segments)** to remove trailing zeroes. The **Smooth Gradients** option blends adjacent segment colors; **Gradient Blend Width** controls the width of the transition. Existing `gradient: true` configurations continue to enable smooth gradients.
 
 
 **Can be wrapped in config-template-card to allow for dynamic segments:**

@@ -1,6 +1,72 @@
 // another-linear-gauge-card.js
 // Home Assistant Custom Card - Linear Gauge with Needle
 
+const DEFAULT_CONFIG = {
+  min: 0,
+  max: 100,
+  card_pulse: true,
+  card_pulse_msec: 5000,
+  show_icon_left: true,
+  double_line: false,
+  show_icon_right: false,
+  icon_right: null,
+  icon_color_from_segment: false,
+  icon_background_circle: true,
+  show_last_updated: false,
+  show_name: true,
+  show_value: true,
+  gradient: false,
+  smooth_gradients: false,
+  gradient_blend: 50,
+  show_segment_labels: false,
+  show_value_labels: false,
+  segment_value_decimals: 0,
+  segment_trim_zeros: false,
+  needle: true,
+  needle_pulse: true,
+  needle_pulse_msec: 5000,
+  needle_width: 20,
+  needle_color: '#ffffff',
+  icon_left_color: '#0000ff',
+  icon_right_color: '#ff0000',
+  needle_shadow: true,
+  show_needle_label: false,
+  decimals: 1,
+  unit: null,
+  gauge_thickness: null,
+  needle_label_position: 'above',
+  segment_label_position: 'below',
+  value_label_position: 'below',
+  name_font_size: null,
+  value_font_size: null,
+  label_font_size: null,
+  tap_action: { action: 'more-info' },
+  hold_action: { action: 'none' },
+  double_tap_action: { action: 'none' }
+};
+
+function resolveCardConfig(config = {}) {
+  const supplied = Object.fromEntries(
+    Object.entries(config).filter(([, value]) => value !== undefined)
+  );
+  const resolved = {
+    ...DEFAULT_CONFIG,
+    tap_action: { ...DEFAULT_CONFIG.tap_action },
+    hold_action: { ...DEFAULT_CONFIG.hold_action },
+    double_tap_action: { ...DEFAULT_CONFIG.double_tap_action },
+    ...supplied
+  };
+
+  if (config.segment_label_position && !config.value_label_position) {
+    resolved.value_label_position = config.segment_label_position;
+  }
+  if (config.smooth_gradients === undefined && config.gradient !== undefined) {
+    resolved.smooth_gradients = config.gradient;
+  }
+
+  return resolved;
+}
+
 class AnotherLinearGaugeCard extends HTMLElement {
   constructor() {
     super();
@@ -15,6 +81,11 @@ class AnotherLinearGaugeCard extends HTMLElement {
       needle: null,
       needleValue: null,
       stateIcon: null,
+      rightStateIcon: null,
+      iconLeft: null,
+      iconRight: null,
+      relativeTime: null,
+      lastUpdatedSuffix: null,
       unavailable: null,
       card: null
     };
@@ -27,50 +98,7 @@ class AnotherLinearGaugeCard extends HTMLElement {
       throw new Error('Entity is required');
     }
 
-    this._config = Object.assign(
-      {
-        min: 0,
-        max: 100,
-        card_pulse: true,
-        card_pulse_msec: 5000,
-        show_icon_left: true,
-        double_line: false,
-        show_icon_right: false,
-        icon_right: null,
-        show_name: true,
-        show_value: true,
-        gradient: false,
-        show_segment_labels: false,
-        show_value_labels: false,
-        needle: true,
-        needle_pulse: true,
-        needle_pulse_msec: 5000,
-        needle_width: 20,
-        needle_color: '#ffffff',
-        icon_left_color: '#0000ff',
-        icon_right_color: '#ff0000',
-        needle_shadow: true,
-        show_needle_label: false,
-        decimals: 1,
-        unit: null,
-        gauge_thickness: null,
-        needle_label_position: 'above',
-        segment_label_position: 'below',
-        value_label_position: 'below',
-        name_font_size: null,
-        value_font_size: null,
-        label_font_size: null,
-        tap_action: { action: "more-info" },
-        hold_action: { action: "none" },
-        double_tap_action: { action: "none" }
-      },
-      config
-    );
-
-    // Provide a fallback if user had the old config
-    if (config.segment_label_position && !config.value_label_position) {
-        this._config.value_label_position = config.segment_label_position;
-    }
+    this._config = resolveCardConfig(config);
 
     // Needle label does NOT push it to additional rows now.
     // We only check if segment labels or value labels are visible.
@@ -134,6 +162,42 @@ class AnotherLinearGaugeCard extends HTMLElement {
     return ((v - min) / (max - min)) * 100;
   }
 
+  _formatValue(value, decimals, trimZeros) {
+    if (!Number.isFinite(value)) return '—';
+    const formatted = value.toFixed(decimals);
+    return trimZeros ? Number(formatted).toString() : formatted;
+  }
+
+  _buildGaugeBackground(segments, min, max) {
+    if (!segments.length) return 'transparent';
+    if (segments.length === 1) return segments[0].color;
+
+    const configuredBlend = this._config.gradient_blend;
+    const parsedBlend = configuredBlend === null || configuredBlend === undefined
+      ? 50
+      : Number(configuredBlend);
+    const blend = Number.isFinite(parsedBlend)
+      ? Math.min(100, Math.max(0, parsedBlend)) / 100
+      : 0.5;
+    const stops = [`${segments[0].color} 0%`];
+
+    for (let i = 0; i < segments.length - 1; i++) {
+      const left = segments[i];
+      const right = segments[i + 1];
+      const boundary = this._valueToPercent(left.to, min, max);
+      const leftWidth = Math.max(0, left.to - left.from);
+      const rightWidth = Math.max(0, right.to - right.from);
+      const halfWidth = Math.min(leftWidth, rightWidth) * blend / 2;
+      const start = this._valueToPercent(left.to - halfWidth, min, max);
+      const end = this._valueToPercent(left.to + halfWidth, min, max);
+      stops.push(`${left.color} ${blend === 0 ? boundary : start}%`);
+      stops.push(`${right.color} ${blend === 0 ? boundary : end}%`);
+    }
+
+    stops.push(`${segments[segments.length - 1].color} 100%`);
+    return `linear-gradient(90deg, ${stops.join(', ')})`;
+  }
+
   _parseThickness(t) {
     if (!t) return null;
     if (typeof t === 'number') return t;
@@ -154,6 +218,7 @@ _resolveSegmentsAndMax(min, configMax) {
           from: min,
           to: configMax,
           color: 'var(--primary-color)',
+          back_color: '',
           label: '',
         }]
       };
@@ -170,6 +235,7 @@ _resolveSegmentsAndMax(min, configMax) {
         from: currentFrom,
         to: endVal,
         color: seg.color || 'var(--primary-color)',
+        back_color: seg.back_color || '',
         label: seg.label || '',
       });
       currentFrom = endVal;
@@ -214,6 +280,7 @@ _resolveSegmentsAndMax(min, configMax) {
 
     this._cachedMin = min;
     this._cachedMax = max;
+    this._cachedSegments = segments;
 
     const name = this._config.name || (entity && entity.attributes.friendly_name) || this._config.entity;
 
@@ -228,6 +295,17 @@ _resolveSegmentsAndMax(min, configMax) {
     const nameSize = this._config.name_font_size ? `${this._config.name_font_size}px` : 'var(--tile-info-primary-font, 14px)'; 
     const valueSize = this._config.value_font_size ? `${this._config.value_font_size}px` : 'var(--tile-info-primary-font, 14px)'; 
     const labelSize = this._config.label_font_size ? `${this._config.label_font_size}px` : 'var(--ha-font-size-sm, 10px)';
+    const hasTopGaugeLabels =
+      (this._config.show_value_labels && this._config.value_label_position === 'above') ||
+      (this._config.show_segment_labels && this._config.segment_label_position === 'above');
+    const hasTopNeedleLabel = this._config.show_needle_label &&
+      this._config.needle &&
+      this._config.needle_label_position === 'above';
+    const topLabelRows = (hasTopGaugeLabels ? 1 : 0) + (hasTopNeedleLabel ? 1 : 0);
+    const headerBottomMargin = Math.max(
+      this._display_rows === 2 ? 20 : 4,
+      4 + topLabelRows * 14
+    );
 
     // Enforce 2 rows max (56px or 120px)
     //const minHeight = this._display_rows === 1 ? '56px' : '120px';
@@ -235,6 +313,12 @@ _resolveSegmentsAndMax(min, configMax) {
     if (this._config.double_line) {
         minHeight = '112px'; // Aumento leggero solo per far stare i numeri
     }
+
+    const hasAction = [
+      this._config.tap_action,
+      this._config.hold_action,
+      this._config.double_tap_action
+    ].some(action => action && action.action && action.action !== 'none');
 
     const cardStyle = `
       :host {
@@ -253,15 +337,16 @@ _resolveSegmentsAndMax(min, configMax) {
         box-shadow: var(--ha-card-box-shadow, none);
         border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
         transition: background-color 0.3s ease-out;
-        cursor: pointer;
+        cursor: ${hasAction ? 'pointer' : 'default'};
         height: 100%;
         min-height: ${minHeight};
       }
       ha-card:hover {
         background-color: var(--ha-card-hover-background, rgba(var(--rgb-primary-text-color), 0.04));
       }
-      ha-card:focus {
-        background-color: var(--ha-card-hover-background, rgba(var(--rgb-primary-text-color), 0.08));
+      ha-card[role="button"]:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 2px;
       }
       .card-content {
         display: flex;
@@ -285,6 +370,7 @@ _resolveSegmentsAndMax(min, configMax) {
       } 
 
       .icon-container {
+        position: relative;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -295,6 +381,39 @@ _resolveSegmentsAndMax(min, configMax) {
         border-radius: 50%;
         background-color: var(--state-icon-active-color, rgba(68, 115, 158, 0.2));
         flex-shrink: 0;
+      }
+      .icon-container-no-circle {
+        background-color: transparent;
+        border-radius: 0;
+      }
+      .unavailable-badge {
+        display: none;
+        position: absolute;
+        top: -2px;
+        right: -2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background-color: var(--warning-color, #ff9800);
+        color: #fff;
+        align-items: center;
+        justify-content: center;
+        line-height: 0;
+        pointer-events: none;
+      }
+      .unavailable-badge ha-icon {
+        --mdc-icon-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        padding: 1px;
+        line-height: 0;
+      }
+      ha-card.is-unavailable .unavailable-badge {
+        display: flex;
       }
 
       .main {
@@ -314,7 +433,7 @@ _resolveSegmentsAndMax(min, configMax) {
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: ${this._display_rows === 2 ? '20px' : '4px'};
+        margin-bottom: ${headerBottomMargin}px;
         line-height: var(--ha-line-height-normal, 1.2);
         margin-top:-8px;
       }
@@ -377,7 +496,9 @@ _resolveSegmentsAndMax(min, configMax) {
       }
       .needle-value {
         position: absolute;
-        ${this._config.needle_label_position === 'above' ? 'bottom: 100%; margin-bottom: 1px;' : 'top: 100%; margin-top: 2px;'}
+        ${this._config.needle_label_position === 'above'
+          ? `bottom: 100%; margin-bottom: ${hasTopGaugeLabels ? 15 : 1}px;`
+          : 'top: 100%; margin-top: 2px;'}
         transform: translateX(-50%);
         font-size: ${labelSize};
         color: var(--secondary-text-color);
@@ -419,21 +540,42 @@ _resolveSegmentsAndMax(min, configMax) {
         transform: translateX(-100%);
       }
       .unavailable {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
         font-size: var(--ha-font-size-sm, 12px);
+        line-height: 1.2;
         color: var(--secondary-text-color);
-        margin-top: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: none;
+      }
+      ha-card.is-unavailable .gauge-visuals {
+        visibility: hidden;
+      }
+      ha-card.is-unavailable .unavailable {
+        display: block;
+      }
+      ha-card.is-unavailable .value,
+      ha-card.is-unavailable .header.value-only {
         display: none;
       }
     `;
 
     const iconleft = this._config.icon_left || (entity && entity.attributes && entity.attributes.icon);
     let iconLeftTemplate = '';
+    const iconContainerClass = this._config.icon_background_circle
+      ? 'icon-container'
+      : 'icon-container icon-container-no-circle';
 
     if (this._config.show_icon_left) {
       if (iconleft) {
-        iconLeftTemplate = `<div class="icon-container icon-left"><ha-icon class="icon-left" icon="${iconleft}"></ha-icon></div>`;
+        iconLeftTemplate = `<div class="${iconContainerClass} icon-left"><ha-icon class="icon-left" icon="${iconleft}"></ha-icon><span class="unavailable-badge" aria-hidden="true"><ha-icon icon="mdi:help"></ha-icon></span></div>`;
       } else {
-        iconLeftTemplate = `<div class="icon-container icon-left"><ha-state-icon class="icon-left" id="state-icon"></ha-state-icon></div>`;
+        iconLeftTemplate = `<div class="${iconContainerClass} icon-left"><ha-state-icon class="icon-left" id="state-icon"></ha-state-icon><span class="unavailable-badge" aria-hidden="true"><ha-icon icon="mdi:help"></ha-icon></span></div>`;
       }
     }
 
@@ -442,9 +584,9 @@ _resolveSegmentsAndMax(min, configMax) {
 
     if (this._config.show_icon_right) {
       if (iconRight) {
-        iconRightTemplate = `<div class="icon-container icon-right"><ha-icon class="icon-right" icon="${iconRight}"></ha-icon></div>`;
+        iconRightTemplate = `<div class="${iconContainerClass} icon-right"><ha-icon class="icon-right" icon="${iconRight}"></ha-icon><span class="unavailable-badge" aria-hidden="true"><ha-icon icon="mdi:help"></ha-icon></span></div>`;
       } else {
-        iconRightTemplate = `<div class="icon-container icon-right"><ha-state-icon class="icon-right" id="state-icon-right"></ha-state-icon></div>`;
+        iconRightTemplate = `<div class="${iconContainerClass} icon-right"><ha-state-icon class="icon-right" id="state-icon-right"></ha-state-icon><span class="unavailable-badge" aria-hidden="true"><ha-icon icon="mdi:help"></ha-icon></span></div>`;
       }
     }
 
@@ -453,19 +595,23 @@ _resolveSegmentsAndMax(min, configMax) {
 
     const showValues = this._config.show_value_labels;
     const showNames = this._config.show_segment_labels;
+    const configuredSegmentDecimals = Number(this._config.segment_value_decimals);
+    const segmentValueDecimals = Number.isInteger(configuredSegmentDecimals)
+      ? Math.min(20, Math.max(0, configuredSegmentDecimals))
+      : 0;
 
     if (showValues || showNames) {
       let topContent = '';
       let bottomContent = '';
 
       if (showValues) {
-        let valStr = `<span class="label-item label-value edge-min" style="left: 0%;">${min.toFixed(0)}</span>`;
+        let valStr = `<span class="label-item label-value edge-min" style="left: 0%;">${this._formatValue(min, segmentValueDecimals, this._config.segment_trim_zeros)}</span>`;
         segments.forEach((seg, idx) => {
           if (idx < segments.length - 1) {
-            valStr += `<span class="label-item label-value" style="left: ${this._valueToPercent(seg.to, min, max)}%;">${seg.to.toFixed(0)}</span>`;
+            valStr += `<span class="label-item label-value" style="left: ${this._valueToPercent(seg.to, min, max)}%;">${this._formatValue(seg.to, segmentValueDecimals, this._config.segment_trim_zeros)}</span>`;
           }
         });
-        valStr += `<span class="label-item label-value edge-max" style="left: 100%;">${max.toFixed(0)}</span>`;
+        valStr += `<span class="label-item label-value edge-max" style="left: 100%;">${this._formatValue(max, segmentValueDecimals, this._config.segment_trim_zeros)}</span>`;
 
         if (this._config.value_label_position === 'above') topContent += valStr;
         else bottomContent += valStr;
@@ -490,17 +636,9 @@ _resolveSegmentsAndMax(min, configMax) {
 
     let segmentElements = '';
 
-    if (this._config.gradient) {
-      // LOGICA GRADIENTE
-      const gradientStops = segments.map((seg) => {
-        const pctFrom = this._valueToPercent(seg.from, min, max);
-        const pctTo = this._valueToPercent(seg.to, min, max);
-        return `${seg.color} ${this._valueToPercent((seg.from + seg.to) / 2, min, max)}%`;
-      }).join(', ');
-
-      segmentElements = `<div class="segment" style="width: 100%; background: linear-gradient(90deg, ${gradientStops});"></div>`;
+    if (this._config.smooth_gradients) {
+      segmentElements = `<div class="segment" style="width: 100%; background: ${this._buildGaugeBackground(segments, min, max)};"></div>`;
     } else {
-      // LOGICA ORIGINALE (Blocchi netti)
       const totalSpan = max - min || 1;
       segmentElements = segments.map((seg) => {
         const span = Math.max(0, Math.min(seg.to, max) - Math.min(seg.from, max));
@@ -521,14 +659,14 @@ _resolveSegmentsAndMax(min, configMax) {
       </div>
     `;
 
-    const mainContent = `<div class="gauge-wrapper">${labelsTopHTML}${gaugeAndNeedleHTML}${labelsBottomHTML}</div>`;
+    const mainContent = `<div class="gauge-wrapper"><div class="gauge-visuals">${labelsTopHTML}${gaugeAndNeedleHTML}${labelsBottomHTML}</div><div class="unavailable" id="unavailable-text" role="status"></div></div>`;
 
     const showHeader = this._config.show_name || this._config.show_value;
     let headerHTML = '';
     if (showHeader) {
       headerHTML = `
-        <div class="header">
-          ${this._config.show_name ? `<div class="name">${name}</div>` : ''}
+        <div class="header${this._config.show_name ? '' : ' value-only'}">
+          ${this._config.show_name ? `<div class="name">${name}${this._config.show_last_updated ? '<span id="last-updated-suffix" hidden> - <ha-relative-time id="last-updated"></ha-relative-time></span>' : ''}</div>` : ''}
           ${this._config.show_value ? `<div class="value" id="value-text"></div>` : ''}
         </div>
       `;
@@ -536,13 +674,12 @@ _resolveSegmentsAndMax(min, configMax) {
 
     const content = `
       <style>${cardStyle}</style>
-      <ha-card id="card" role="button" tabindex="0">
+      <ha-card id="card"${hasAction ? ' role="button" tabindex="0"' : ''}>
         <div class="card-content">
           ${iconLeftTemplate}
           <div class="main">
             ${headerHTML}
             ${mainContent}
-            <div class="unavailable" id="unavailable-text">Unavailable</div>
           </div>
 		      ${iconRightTemplate}
         </div>
@@ -555,11 +692,16 @@ _resolveSegmentsAndMax(min, configMax) {
     this._elements.needle = this.shadowRoot.getElementById('needle');
     this._elements.needleValue = this.shadowRoot.getElementById('needle-value');
     this._elements.stateIcon = this.shadowRoot.getElementById('state-icon');
+    this._elements.rightStateIcon = this.shadowRoot.getElementById('state-icon-right');
+    this._elements.iconLeft = this.shadowRoot.querySelector('.icon-container.icon-left ha-icon, .icon-container.icon-left ha-state-icon');
+    this._elements.iconRight = this.shadowRoot.querySelector('.icon-container.icon-right ha-icon, .icon-container.icon-right ha-state-icon');
+    this._elements.relativeTime = this.shadowRoot.getElementById('last-updated');
+    this._elements.lastUpdatedSuffix = this.shadowRoot.getElementById('last-updated-suffix');
     this._elements.unavailable = this.shadowRoot.getElementById('unavailable-text');
     this._elements.card = this.shadowRoot.getElementById('card');
 
 
-    if (this._elements.card) {
+    if (this._elements.card && hasAction) {
       this._elements.card.addEventListener('click', this._handleAction);
 
       let holdTimer;
@@ -582,30 +724,101 @@ _resolveSegmentsAndMax(min, configMax) {
     this._rendered = true;
   }
 
+  _getActiveSegment(value) {
+    if (!Number.isFinite(value)) return null;
+    const segments = this._cachedSegments || [];
+    return segments.find(segment => value <= segment.to) ||
+      segments[segments.length - 1] ||
+      null;
+  }
+
+  _updateBackgroundColor(value) {
+    const card = this._elements.card;
+    if (!card) return;
+
+    const segment = this._getActiveSegment(value);
+    card.style.removeProperty('background-color');
+    if (segment && segment.back_color) {
+      card.style.setProperty('background-color', segment.back_color);
+    }
+  }
+
+  _updateIconColor(value) {
+    if (!this._config.icon_color_from_segment) return;
+
+    const segment = this._getActiveSegment(value);
+    const color = segment && segment.color;
+    for (const icon of [this._elements.iconLeft, this._elements.iconRight]) {
+      if (!icon) continue;
+      if (color) icon.style.setProperty('color', color, 'important');
+      else icon.style.removeProperty('color');
+    }
+  }
+
+  _updateLastUpdated(entity) {
+    const relativeTime = this._elements.relativeTime;
+    const suffix = this._elements.lastUpdatedSuffix;
+    if (!relativeTime || !suffix) return;
+
+    const timestamp = entity && entity.last_updated;
+    const validTimestamp = Boolean(timestamp) && Number.isFinite(new Date(timestamp).getTime());
+    suffix.hidden = !validTimestamp;
+    relativeTime.hass = this._hass;
+    if (validTimestamp) relativeTime.datetime = timestamp;
+  }
+
   _updateState() {
     if (!this._rendered || !this._config || !this._hass) return;
 
     const entity = this._getEntityState();
-    const unavailable = !entity || entity.state === 'unavailable' || entity.state === 'unknown';
+    const rawValue = entity ? this._valueToNumber(entity.state) : NaN;
+    const unavailable = !entity ||
+      entity.state === 'unavailable' ||
+      entity.state === 'unknown' ||
+      !Number.isFinite(rawValue);
+
+    if (this._elements.card) {
+      this._elements.card.classList.toggle('is-unavailable', unavailable);
+    }
 
     if (this._elements.stateIcon && entity) {
       this._elements.stateIcon.stateObj = entity;
       this._elements.stateIcon.hass = this._hass;
     }
+    if (this._elements.rightStateIcon && entity) {
+      this._elements.rightStateIcon.stateObj = entity;
+      this._elements.rightStateIcon.hass = this._hass;
+    }
+
+    this._updateLastUpdated(entity);
+    const segmentValue = unavailable ? NaN : rawValue;
+    this._updateIconColor(segmentValue);
+    this._updateBackgroundColor(segmentValue);
 
     if (unavailable) {
       if (this._elements.value) this._elements.value.style.display = 'none';
       if (this._elements.needle) this._elements.needle.style.display = 'none';
       if (this._elements.needleValue) this._elements.needleValue.style.display = 'none';
-      if (this._elements.unavailable) this._elements.unavailable.style.display = 'block';
+      if (this._elements.unavailable) {
+        const state = entity && entity.state === 'unknown' ? 'unknown' : 'unavailable';
+        const fallback = state === 'unknown' ? 'Unknown' : 'Unavailable';
+        const label = typeof this._hass.localize === 'function'
+          ? this._hass.localize(`state.default.${state}`)
+          : null;
+        this._elements.unavailable.textContent = label || fallback;
+        this._elements.unavailable.title = label || fallback;
+        this._elements.unavailable.style.display = 'block';
+      }
       return;
     }
 
     if (this._elements.value) this._elements.value.style.display = 'block';
-    if (this._elements.unavailable) this._elements.unavailable.style.display = 'none';
+    if (this._elements.unavailable) {
+      this._elements.unavailable.textContent = '';
+      this._elements.unavailable.style.display = 'none';
+    }
 
-    const rawValue = this._valueToNumber(entity.state);
-    const value = isNaN(rawValue) ? NaN : rawValue;
+    const value = rawValue;
 
     // Check if user provided an override unit, otherwise use entity attribute, otherwise nothing
     const unit = (this._config.unit !== undefined && this._config.unit !== null)
@@ -613,7 +826,7 @@ _resolveSegmentsAndMax(min, configMax) {
       : (entity && entity.attributes.unit_of_measurement) || '';
 
     const decimals = typeof this._config.decimals === 'number' ? this._config.decimals : 1;
-    const valueText = !isNaN(value) ? value.toFixed(decimals) : '—';
+    const valueText = this._formatValue(value, decimals, false);
     const displayString = `${valueText} ${unit}`.trim(); // Trim in case unit is empty so we don't have trailing space
 
     if (this._elements.value) {
@@ -730,6 +943,9 @@ const SCHEMA = [
         schema: [
           { name: "show_icon_left", selector: { boolean: {} } },
           { name: "show_icon_right", selector: { boolean: {} } },
+          { name: "icon_background_circle", selector: { boolean: {} } },
+          { name: "icon_color_from_segment", selector: { boolean: {} } },
+          { name: "show_last_updated", selector: { boolean: {} } },
           { name: "icon_left", selector: { icon: {} } },
           { name: "icon_right", selector: { icon: {} } },
           { name: "icon_left_color", selector: { text: {} } }, // Added color text input
@@ -797,6 +1013,8 @@ const SCHEMA = [
         schema: [
           { name: "show_segment_labels", selector: { boolean: {} } },
           { name: "show_value_labels", selector: { boolean: {} } },
+          { name: "segment_value_decimals", selector: { number: { mode: "box", min: 0, max: 5, step: 1 } } },
+          { name: "segment_trim_zeros", selector: { boolean: {} } },
           { 
             name: "segment_label_position", 
             selector: { 
@@ -828,7 +1046,8 @@ const SCHEMA = [
     name: "", 
     type: "expandable",
     schema: [
-      { name: "gradient", selector: { boolean: {} } },
+      { name: "smooth_gradients", selector: { boolean: {} } },
+      { name: "gradient_blend", selector: { number: { mode: "slider", min: 0, max: 100, step: 5 } } },
       {
         name: "segments",
         selector: {
@@ -854,16 +1073,18 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._config = {};
+    this._formData = {};
     this._hass = null;
   }
 
   setConfig(config) {
     this._config = { ...config };
+    this._formData = resolveCardConfig(this._config);
 
     if (!this._form) {
       this._renderForm();
     } else {
-      this._form.data = this._config;
+      this._form.data = this._formData;
     }
   }
 
@@ -878,7 +1099,32 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
     if (!this._config || !this._hass) {
       return;
     }
-    const newConfig = ev.detail.value;
+    const values = ev.detail.value;
+    const previous = this._formData;
+    const newConfig = { ...this._config };
+    const formFields = new Set();
+    const collectFields = schema => {
+      for (const field of schema) {
+        if (field.name) formFields.add(field.name);
+        if (field.schema) collectFields(field.schema);
+      }
+    };
+    collectFields(SCHEMA);
+    let changed = false;
+
+    for (const key of new Set([...Object.keys(previous), ...Object.keys(values)])) {
+      if (!formFields.has(key)) continue;
+      if (JSON.stringify(previous[key]) === JSON.stringify(values[key])) continue;
+      changed = true;
+      if (values[key] === undefined) delete newConfig[key];
+      else newConfig[key] = values[key];
+    }
+
+    if (!changed) return;
+
+    this._config = newConfig;
+    this._formData = resolveCardConfig(newConfig);
+    this._form.data = this._formData;
 
     fireEvent(this, "config-changed", { config: newConfig });
   }
@@ -890,7 +1136,7 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
 
     this._form = document.createElement("ha-form");
     this._form.hass = this._hass;
-    this._form.data = this._config;
+    this._form.data = this._formData;
     this._form.schema = SCHEMA;
 
     this._form.computeLabel = this._computeLabel;
@@ -909,9 +1155,13 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
       card_pulse_msec: "Pulse mSec",
       icon_left: "Icon Left",
       icon_right: "Icon Right",
+      icon_background_circle: "Icon Background Circle",
+      icon_color_from_segment: "Icon Color From Segment",
+      show_last_updated: "Show Entity Last Updated Time",
       min: "Minimum Value",
       max: "Maximum Value",
-      gradient: "Soft Transitions",
+      smooth_gradients: "Smooth Gradients",
+      gradient_blend: "Gradient Blend Width (%)",
       show_name: "Show Name",
       show_icon_left: "Show Left Icon",
       show_icon_right: "Show Right Icon",
@@ -927,8 +1177,8 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
       needle_pulse_msec: "Pulse mSec",
       needle_width: "Needle Width (px)",
       needle_color: "Needle Color (HEX or Var)",
-      icon_left_color: "Needle Color (HEX or Var)",
-      icon_right_color: "Needle Color (HEX or Var)",
+      icon_left_color: "Left Icon Color (HEX or Var)",
+      icon_right_color: "Right Icon Color (HEX or Var)",
       show_needle_label: "Show Needle Label",
       needle_shadow: "Needle Shadow",
       needle_label_position: "Needle Label Position",
@@ -937,6 +1187,8 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
       segment_label_position: "Segment Name Position",
       value_label_position: "Value Number Position",
       segments: "Segments (YAML/JSON Array)",
+      segment_value_decimals: "Segment Value Decimals",
+      segment_trim_zeros: "Trim Unnecessary Zeros (Segments)",
       tap_action: "Tap Action",
       hold_action: "Hold Action",
       double_tap_action: "Double Tap Action"
