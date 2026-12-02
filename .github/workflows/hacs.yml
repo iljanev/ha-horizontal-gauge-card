@@ -18,6 +18,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check JavaScript syntax
+        run: node --check another-linear-gauge-card.js
+
       - name: HACS Action
         uses: "hacs/action@main"
         with:
