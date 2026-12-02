@@ -2,13 +2,13 @@ name: HACS Action
 
 on:
   push:
-    branches:
-      - main  # Se il tuo ramo principale si chiama 'master', scrivi 'master'
   pull_request:
-    branches:
-      - main
+  workflow_dispatch:
   schedule:
     - cron: "0 0 * * *"
+
+permissions:
+  contents: read
 
 jobs:
   hacs:
@@ -17,6 +17,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Check JavaScript syntax
+        run: node --check another-linear-gauge-card.js
 
       - name: HACS Action
         uses: "hacs/action@main"
