@@ -12,6 +12,7 @@ Inspired by Home Assistant Tile card.
 - Enable Needle Pulse and set pulse frequency (in msec)
 - Enable Card Pulse and set pulse frequency (in msec)
 - Set single/double line vertical dimension
+- **SWITCH THE GAUGE BETWEEN HORIZONTAL AND VERTICAL ORIENTATION**
   
 ![Another Linear Gauge Card Examples](new.gif)
 
@@ -98,3 +99,5 @@ card:
 
 ## Usage
 Simply add a new card to your dashboard and select **Another Linear Gauge Card** from the visual picker. You can configure all colors, limits, fonts, and labels directly in the UI.
+
+Set **Gauge Orientation** to **Vertical** in the visual editor (or add `orientation: vertical` to YAML). The gauge then rises from bottom to top, with value labels on the left and segment labels on the right. The title is centered at the top, before the upper icon; the right icon appears above the bar and the left icon below it. The vertical gradient follows the bar from bottom to top. The vertical card is kept narrow. In Home Assistant Sections dashboards, it requests a 1-column by 12-row layout; horizontal orientation requests 12 columns by 1 row.

@@ -33,6 +33,7 @@ class AnotherLinearGaugeCard extends HTMLElement {
         max: 100,
         card_pulse: true,
         card_pulse_msec: 5000,
+        orientation: 'horizontal',
         show_icon_left: true,
         double_line: false,
         show_icon_right: false,
@@ -114,7 +115,15 @@ class AnotherLinearGaugeCard extends HTMLElement {
 
   // Tell HA layout engine how many grid units to allocate
   getCardSize() {
-    return this._display_rows;
+    return this._config && this._config.orientation === 'vertical'
+      ? 12
+      : this._display_rows;
+  }
+
+  getGridOptions() {
+    return this._config && this._config.orientation === 'vertical'
+      ? { columns: 1, rows: 12 }
+      : { columns: 12, rows: 1 };
   }
 
   _getEntityState() {
@@ -207,6 +216,7 @@ _resolveSegmentsAndMax(min, configMax) {
   _initialRender() {
     if (!this._config) return;
 
+    const isVertical = this._config.orientation === 'vertical';
     const entity = this._getEntityState();
     const min = this._valueToNumber(this._config.min);
     const configMax = this._valueToNumber(this._config.max);
@@ -231,8 +241,8 @@ _resolveSegmentsAndMax(min, configMax) {
 
     // Enforce 2 rows max (56px or 120px)
     //const minHeight = this._display_rows === 1 ? '56px' : '120px';
-    let minHeight = '56px'; // Altezza base (Tile standard)
-    if (this._config.double_line) {
+    let minHeight = isVertical ? '672px' : '56px';
+    if (!isVertical && this._config.double_line) {
         minHeight = '112px'; // Aumento leggero solo per far stare i numeri
     }
 
@@ -424,6 +434,130 @@ _resolveSegmentsAndMax(min, configMax) {
         margin-top: 2px;
         display: none;
       }
+      ha-card.vertical .card-content {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: stretch;
+        min-height: 0;
+        padding: 8px;
+      }
+      ha-card.vertical {
+        max-width: 168px;
+        margin-inline: auto;
+      }
+      ha-card.vertical .icon-container.icon-left {
+        order: 3;
+        align-self: center;
+        margin: 4px 0;
+      }
+      ha-card.vertical .icon-container.icon-right {
+        order: 1;
+        align-self: center;
+        margin: 4px 0;
+      }
+      ha-card.vertical .header {
+        order: 0;
+        flex: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        margin: 0 0 4px;
+        text-align: center;
+      }
+      ha-card.vertical .name,
+      ha-card.vertical .value {
+        width: 100%;
+        margin: 0;
+        text-align: center;
+      }
+      ha-card.vertical .main {
+        order: 2;
+        flex: 1;
+        width: 100%;
+        height: auto;
+        min-height: 0;
+        margin: 0;
+        justify-content: flex-start;
+      }
+      .gauge-wrapper.vertical {
+        display: flex;
+        flex: 1;
+        flex-direction: row;
+        align-items: stretch;
+        gap: 4px;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+      }
+      .gauge-wrapper.vertical .labels-container-top,
+      .gauge-wrapper.vertical .labels-container-bottom {
+        position: relative;
+        flex: 1 1 0;
+        width: auto;
+        height: auto;
+        min-width: 0;
+        margin: 0;
+      }
+      .gauge-wrapper.vertical .gauge-container {
+        order: 2;
+        flex: 0 0 ${barThickness}px;
+        width: ${barThickness}px;
+        height: auto;
+      }
+      .gauge-wrapper.vertical .gauge-bar {
+        flex-direction: column-reverse;
+        width: ${barThickness}px;
+        height: 100%;
+      }
+      .gauge-wrapper.vertical .segment {
+        flex: 1 1 0;
+        width: 100%;
+        height: auto;
+      }
+      .gauge-wrapper.vertical .labels-container-top {
+        order: 1;
+      }
+      .gauge-wrapper.vertical .labels-container-bottom {
+        order: 3;
+      }
+      .gauge-wrapper.vertical .label-item {
+        top: auto;
+        bottom: var(--label-position);
+        width: calc(100% - 4px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transform: translateY(50%);
+      }
+      .gauge-wrapper.vertical .labels-container-top .label-item {
+        left: auto;
+        right: 4px;
+        text-align: right;
+      }
+      .gauge-wrapper.vertical .labels-container-bottom .label-item {
+        left: 4px;
+        right: auto;
+        text-align: left;
+      }
+      ha-card.vertical .needle {
+        top: auto;
+        right: -3px;
+        bottom: 0;
+        left: -3px;
+        width: auto;
+        height: ${this._config.needle_width || 3}px;
+        transform: translateY(50%);
+      }
+      ha-card.vertical .needle-value {
+        top: auto;
+        right: auto;
+        bottom: 0;
+        left: 50%;
+        transform: translate(-50%, 50%);
+        background: var(--ha-card-background, var(--card-background-color, white));
+        border-radius: 3px;
+      }
     `;
 
     const iconleft = this._config.icon_left || (entity && entity.attributes && entity.attributes.icon);
@@ -453,21 +587,25 @@ _resolveSegmentsAndMax(min, configMax) {
 
     const showValues = this._config.show_value_labels;
     const showNames = this._config.show_segment_labels;
+    const labelPositionStyle = percent => isVertical
+      ? `--label-position: ${percent}%;`
+      : `left: ${percent}%;`;
 
     if (showValues || showNames) {
       let topContent = '';
       let bottomContent = '';
 
       if (showValues) {
-        let valStr = `<span class="label-item label-value edge-min" style="left: 0%;">${min.toFixed(0)}</span>`;
+        let valStr = `<span class="label-item label-value edge-min" style="${labelPositionStyle(0)}">${min.toFixed(0)}</span>`;
         segments.forEach((seg, idx) => {
           if (idx < segments.length - 1) {
-            valStr += `<span class="label-item label-value" style="left: ${this._valueToPercent(seg.to, min, max)}%;">${seg.to.toFixed(0)}</span>`;
+            const position = this._valueToPercent(seg.to, min, max);
+            valStr += `<span class="label-item label-value" style="${labelPositionStyle(position)}">${seg.to.toFixed(0)}</span>`;
           }
         });
-        valStr += `<span class="label-item label-value edge-max" style="left: 100%;">${max.toFixed(0)}</span>`;
+        valStr += `<span class="label-item label-value edge-max" style="${labelPositionStyle(100)}">${max.toFixed(0)}</span>`;
 
-        if (this._config.value_label_position === 'above') topContent += valStr;
+        if (isVertical || this._config.value_label_position === 'above') topContent += valStr;
         else bottomContent += valStr;
       }
 
@@ -476,16 +614,20 @@ _resolveSegmentsAndMax(min, configMax) {
         segments.forEach((seg) => {
           if (seg.label) {
             const midPct = this._valueToPercent((seg.from + seg.to) / 2, min, max);
-            nameStr += `<span class="label-item label-name" style="left: ${midPct}%;">${seg.label}</span>`;
+            nameStr += `<span class="label-item label-name" style="${labelPositionStyle(midPct)}">${seg.label}</span>`;
           }
         });
 
-        if (this._config.segment_label_position === 'above') topContent += nameStr;
+        if (isVertical) bottomContent += nameStr;
+        else if (this._config.segment_label_position === 'above') topContent += nameStr;
         else bottomContent += nameStr;
       }
 
-      if (topContent) labelsTopHTML = `<div class="labels-container-top">${topContent}</div>`;
-      if (bottomContent) labelsBottomHTML = `<div class="labels-container-bottom">${bottomContent}</div>`;
+      if (topContent || isVertical) labelsTopHTML = `<div class="labels-container-top">${topContent}</div>`;
+      if (bottomContent || isVertical) labelsBottomHTML = `<div class="labels-container-bottom">${bottomContent}</div>`;
+    } else if (isVertical) {
+      labelsTopHTML = '<div class="labels-container-top"></div>';
+      labelsBottomHTML = '<div class="labels-container-bottom"></div>';
     }
 
     let segmentElements = '';
@@ -498,7 +640,8 @@ _resolveSegmentsAndMax(min, configMax) {
         return `${seg.color} ${this._valueToPercent((seg.from + seg.to) / 2, min, max)}%`;
       }).join(', ');
 
-      segmentElements = `<div class="segment" style="width: 100%; background: linear-gradient(90deg, ${gradientStops});"></div>`;
+      const gradientDirection = isVertical ? '0deg' : '90deg';
+      segmentElements = `<div class="segment" style="width: 100%; background: linear-gradient(${gradientDirection}, ${gradientStops});"></div>`;
     } else {
       // LOGICA ORIGINALE (Blocchi netti)
       const totalSpan = max - min || 1;
@@ -521,7 +664,7 @@ _resolveSegmentsAndMax(min, configMax) {
       </div>
     `;
 
-    const mainContent = `<div class="gauge-wrapper">${labelsTopHTML}${gaugeAndNeedleHTML}${labelsBottomHTML}</div>`;
+    const mainContent = `<div class="gauge-wrapper${isVertical ? ' vertical' : ''}">${labelsTopHTML}${gaugeAndNeedleHTML}${labelsBottomHTML}</div>`;
 
     const showHeader = this._config.show_name || this._config.show_value;
     let headerHTML = '';
@@ -536,11 +679,12 @@ _resolveSegmentsAndMax(min, configMax) {
 
     const content = `
       <style>${cardStyle}</style>
-      <ha-card id="card" role="button" tabindex="0">
+      <ha-card id="card" class="${isVertical ? 'vertical' : ''}" role="button" tabindex="0">
         <div class="card-content">
+          ${isVertical ? headerHTML : ''}
           ${iconLeftTemplate}
           <div class="main">
-            ${headerHTML}
+            ${isVertical ? '' : headerHTML}
             ${mainContent}
             <div class="unavailable" id="unavailable-text">Unavailable</div>
           </div>
@@ -628,12 +772,24 @@ _resolveSegmentsAndMax(min, configMax) {
 
       if (this._elements.needle) {
         this._elements.needle.style.display = 'block';
-        this._elements.needle.style.left = `${pctClamped}%`;
+        if (this._config.orientation === 'vertical') {
+          this._elements.needle.style.left = '';
+          this._elements.needle.style.bottom = `${pctClamped}%`;
+        } else {
+          this._elements.needle.style.left = `${pctClamped}%`;
+          this._elements.needle.style.bottom = '';
+        }
       }
 
       if (this._elements.needleValue) {
         this._elements.needleValue.style.display = 'block';
-        this._elements.needleValue.style.left = `${pctClamped}%`;
+        if (this._config.orientation === 'vertical') {
+          this._elements.needleValue.style.left = '50%';
+          this._elements.needleValue.style.bottom = `${pctClamped}%`;
+        } else {
+          this._elements.needleValue.style.left = `${pctClamped}%`;
+          this._elements.needleValue.style.bottom = '';
+        }
         this._elements.needleValue.textContent = displayString;
       }
 
@@ -707,6 +863,17 @@ const SCHEMA = [
     schema: [
       { name: "name", selector: { text: {} } },
       { name: "show_name", selector: { boolean: {} } },
+      {
+        name: "orientation",
+        selector: {
+          select: {
+            options: [
+              { value: "horizontal", label: "Horizontal" },
+              { value: "vertical", label: "Vertical" }
+            ]
+          }
+        }
+      },
       { name: "min", selector: { number: { mode: "box", step: 1 } } },
       { name: "max", selector: { number: { mode: "box", step: 1 } } },
       { name: "double_line", selector: { boolean: {} } },
@@ -858,7 +1025,7 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
   }
 
   setConfig(config) {
-    this._config = { ...config };
+    this._config = { orientation: "horizontal", ...config };
 
     if (!this._form) {
       this._renderForm();
@@ -904,6 +1071,7 @@ class AnotherLinearGaugeCardEditor extends HTMLElement {
     const customLabels = {
       entity: "Entity",
       double_line: "Double Line",
+      orientation: "Gauge Orientation",
       name: "Name",
       card_pulse: "Pulse Card",
       card_pulse_msec: "Pulse mSec",
@@ -974,6 +1142,7 @@ customElements.whenDefined('another-linear-gauge-card').then(() => {
             entity: "",
             min: 0,
             max: 100,
+            orientation: "horizontal",
             needle: true,
             show_segment_labels: false,
             segment_label_position: 'below',
