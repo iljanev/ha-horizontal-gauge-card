@@ -114,7 +114,16 @@ class AnotherLinearGaugeCard extends HTMLElement {
 
   // Tell HA layout engine how many grid units to allocate
   getCardSize() {
-    return this._display_rows;
+    return this._config?.double_line ? 2 : 1;
+  }
+
+  getGridOptions() {
+    const rows = this._config?.double_line ? 2 : 1;
+    return {
+      columns: 6,
+      rows,
+      min_rows: rows
+    };
   }
 
   _getEntityState() {
